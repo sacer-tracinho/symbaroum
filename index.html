@@ -668,7 +668,7 @@
 <body>
 
 <!-- Audio: file must be in the same folder as this HTML in the GitHub repo -->
-<audio id="bgAudio" loop preload="auto">
+<audio id="bgAudio" loop preload="auto" muted autoplay>
   <source src="./Symbaroum_Karvosti_Theme_-_Iron_Pact_Orchestra.mp3" type="audio/mpeg">
 </audio>
 
@@ -1091,37 +1091,68 @@
 </footer>
 
 <script>
-/* AUDIO — plays on first user interaction, no manual play needed */
+/* AUDIO — muted autoplay trick for fastest start across all browsers */
 const bgAudio = document.getElementById('bgAudio');
 const iconSound = document.getElementById('iconSound');
 const iconMute  = document.getElementById('iconMute');
-let audioStarted = false;
 
-bgAudio.volume = 0.42;
+bgAudio.volume = 0;
+bgAudio.muted  = true;
 
-function tryPlay() {
-  if (audioStarted) return;
-  bgAudio.play().then(() => {
-    audioStarted = true;
-    iconSound.style.display = 'block';
-    iconMute.style.display  = 'none';
-  }).catch(() => {});
+// Step 1: try to play immediately (muted autoplay is always allowed)
+bgAudio.play().then(() => {
+  // Step 2: browser allowed play — now try to unmute with fade-in
+  bgAudio.muted = false;
+  fadeInVolume();
+}).catch(() => {
+  // Autoplay blocked entirely — fallback to first interaction
+  waitForInteraction();
+});
+
+function fadeInVolume(target) {
+  target = target || 0.42;
+  bgAudio.volume = 0;
+  bgAudio.muted  = false;
+  const step = target / 40; // 40 steps
+  const interval = setInterval(() => {
+    if (bgAudio.volume + step >= target) {
+      bgAudio.volume = target;
+      clearInterval(interval);
+    } else {
+      bgAudio.volume += step;
+    }
+  }, 50); // 50ms * 40 = ~2s fade-in
+  iconSound.style.display = 'block';
+  iconMute.style.display  = 'none';
 }
 
-['click','scroll','touchstart','keydown'].forEach(ev =>
-  document.addEventListener(ev, tryPlay, { once: true, passive: true })
-);
+function waitForInteraction() {
+  const unlock = () => {
+    bgAudio.muted = false;
+    bgAudio.play().then(() => {
+      fadeInVolume();
+      ['click','scroll','touchstart','keydown'].forEach(ev =>
+        document.removeEventListener(ev, unlock));
+    }).catch(() => {});
+  };
+  ['click','scroll','touchstart','keydown'].forEach(ev =>
+    document.addEventListener(ev, unlock, { once: true, passive: true }));
+}
+
+// Show muted icon initially until audio confirmed playing
+iconSound.style.display = 'none';
+iconMute.style.display  = 'block';
 
 function toggleAudio() {
-  if (!audioStarted) { tryPlay(); return; }
   if (bgAudio.paused) {
-    bgAudio.play();
-    iconSound.style.display = 'block';
-    iconMute.style.display  = 'none';
-  } else {
-    bgAudio.pause();
+    bgAudio.play().then(() => fadeInVolume());
+  } else if (bgAudio.volume > 0) {
+    bgAudio.volume = 0;
+    bgAudio.muted  = true;
     iconSound.style.display = 'none';
     iconMute.style.display  = 'block';
+  } else {
+    fadeInVolume();
   }
 }
 
